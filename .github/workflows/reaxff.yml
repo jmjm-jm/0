@@ -1,0 +1,256 @@
+name: ReaxFF 400ps
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = 300k steps speed test; full = 400 ps (4 segments)"
+        required: true
+        type: choice
+        options:
+          - test
+          - full
+        default: test
+      np:
+        description: "MPI ranks (public repo = 4 vCPU)"
+        required: true
+        default: "4"
+      steps_per_segment:
+        description: "Steps per segment (full mode only; 400000 x 4 = 1.6M = 400 ps)"
+        required: true
+        default: "400000"
+
+env:
+  STEPS: ${{ inputs.steps_per_segment }}
+  NP: ${{ inputs.np }}
+
+jobs:
+  test30w:
+    if: ${{ inputs.mode == 'test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          activate-environment: reaxff
+          python-version: "3.12"
+      - name: Install pinned LAMMPS + OpenMPI
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge "lammps=2025.07.22" openmpi
+          echo "nproc=$(nproc)"
+          lmp -h | grep -i "REAXFF" | head -2
+      - name: Run 300k-step speed test
+        shell: bash -el {0}
+        run: |
+          set -e
+          echo "=== 300,000-step test, np=$NP ==="
+          /usr/bin/time -v mpirun -np $NP lmp -in test_30w.in \
+            -log log_test30w.lammps 2>&1 | tee time_test30w.txt
+          echo "--- timing summary ---"
+          grep -E "Loop time|Elapsed|Percent of CPU" time_test30w.txt
+          tail -n 15 log_test30w.lammps
+      - name: Save restart
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-test30w
+          path: restart.300000
+          retention-days: 30
+      - name: Save outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-test30w
+          path: |
+            dump_test30w.lammpstrj
+            species_test30w.out
+            bonds_test30w.reaxff
+            log_test30w.lammps
+            time_test30w.txt
+          retention-days: 30
+
+  seg1:
+    if: ${{ inputs.mode == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          activate-environment: reaxff
+          python-version: "3.12"
+      - name: Install pinned LAMMPS + OpenMPI
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge "lammps=2025.07.22" openmpi
+          echo "nproc=$(nproc)"
+          lmp -h | grep -i "REAXFF" | head -2
+      - name: Run segment 1
+        shell: bash -el {0}
+        run: |
+          set -e
+          echo "=== Segment 1 / 4, $STEPS steps ==="
+          mpirun -np $NP lmp -in initial.in -var SEG 1 -var NCHAIN $STEPS \
+            -log log_s1.lammps
+          tail -n 20 log_s1.lammps
+      - name: Save restart
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-s1
+          path: restart.*
+          retention-days: 5
+      - name: Save outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-s1
+          path: |
+            dump_s1.lammpstrj
+            species_s1.out
+            bonds_s1.reaxff
+            log_s1.lammps
+          retention-days: 30
+
+  seg2:
+    if: ${{ inputs.mode == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: seg1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          activate-environment: reaxff
+          python-version: "3.12"
+      - name: Install pinned LAMMPS + OpenMPI
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge "lammps=2025.07.22" openmpi
+      - name: Download restart from seg1
+        uses: actions/download-artifact@v4
+        with:
+          name: restart-s1
+          path: .
+      - name: Run segment 2
+        shell: bash -el {0}
+        run: |
+          set -e
+          echo "=== Segment 2 / 4, $STEPS steps ==="
+          mpirun -np $NP lmp -in continue.in -var SEG 2 -var NCHAIN $STEPS \
+            -log log_s2.lammps
+          tail -n 20 log_s2.lammps
+      - name: Save restart
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-s2
+          path: restart.*
+          retention-days: 5
+      - name: Save outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-s2
+          path: |
+            dump_s2.lammpstrj
+            species_s2.out
+            bonds_s2.reaxff
+            log_s2.lammps
+          retention-days: 30
+
+  seg3:
+    if: ${{ inputs.mode == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: seg2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          activate-environment: reaxff
+          python-version: "3.12"
+      - name: Install pinned LAMMPS + OpenMPI
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge "lammps=2025.07.22" openmpi
+      - name: Download restart from seg2
+        uses: actions/download-artifact@v4
+        with:
+          name: restart-s2
+          path: .
+      - name: Run segment 3
+        shell: bash -el {0}
+        run: |
+          set -e
+          echo "=== Segment 3 / 4, $STEPS steps ==="
+          mpirun -np $NP lmp -in continue.in -var SEG 3 -var NCHAIN $STEPS \
+            -log log_s3.lammps
+          tail -n 20 log_s3.lammps
+      - name: Save restart
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-s3
+          path: restart.*
+          retention-days: 5
+      - name: Save outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-s3
+          path: |
+            dump_s3.lammpstrj
+            species_s3.out
+            bonds_s3.reaxff
+            log_s3.lammps
+          retention-days: 30
+
+  seg4:
+    if: ${{ inputs.mode == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: seg3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          activate-environment: reaxff
+          python-version: "3.12"
+      - name: Install pinned LAMMPS + OpenMPI
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge "lammps=2025.07.22" openmpi
+      - name: Download restart from seg3
+        uses: actions/download-artifact@v4
+        with:
+          name: restart-s3
+          path: .
+      - name: Run segment 4
+        shell: bash -el {0}
+        run: |
+          set -e
+          echo "=== Segment 4 / 4, $STEPS steps ==="
+          mpirun -np $NP lmp -in continue.in -var SEG 4 -var NCHAIN $STEPS \
+            -log log_s4.lammps
+          tail -n 20 log_s4.lammps
+      - name: Save restart
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-s4
+          path: restart.*
+          retention-days: 5
+      - name: Save outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-s4
+          path: |
+            dump_s4.lammpstrj
+            species_s4.out
+            bonds_s4.reaxff
+            log_s4.lammps
+          retention-days: 30
