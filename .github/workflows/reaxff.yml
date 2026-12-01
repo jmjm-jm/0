@@ -48,7 +48,7 @@ jobs:
         run: |
           set -e
           echo "=== 300,000-step test, np=$NP ==="
-          /usr/bin/time -v mpirun -np $NP lmp -in test_30w.in \
+          /usr/bin/time -v mpirun --oversubscribe -np $NP lmp -in test_30w.in \
             -log log_test30w.lammps 2>&1 | tee time_test30w.txt
           echo "--- timing summary ---"
           grep -E "Loop time|Elapsed|Percent of CPU" time_test30w.txt
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -e
           echo "=== Segment 1 / 4, $STEPS steps ==="
-          mpirun -np $NP lmp -in initial.in -var SEG 1 -var NCHAIN $STEPS \
+          mpirun --oversubscribe -np $NP lmp -in initial.in -var SEG 1 -var NCHAIN $STEPS \
             -log log_s1.lammps
           tail -n 20 log_s1.lammps
       - name: Save restart
@@ -141,7 +141,7 @@ jobs:
         run: |
           set -e
           echo "=== Segment 2 / 4, $STEPS steps ==="
-          mpirun -np $NP lmp -in continue.in -var SEG 2 -var NCHAIN $STEPS \
+          mpirun --oversubscribe -np $NP lmp -in continue.in -var SEG 2 -var NCHAIN $STEPS \
             -log log_s2.lammps
           tail -n 20 log_s2.lammps
       - name: Save restart
@@ -188,7 +188,7 @@ jobs:
         run: |
           set -e
           echo "=== Segment 3 / 4, $STEPS steps ==="
-          mpirun -np $NP lmp -in continue.in -var SEG 3 -var NCHAIN $STEPS \
+          mpirun --oversubscribe -np $NP lmp -in continue.in -var SEG 3 -var NCHAIN $STEPS \
             -log log_s3.lammps
           tail -n 20 log_s3.lammps
       - name: Save restart
@@ -235,7 +235,7 @@ jobs:
         run: |
           set -e
           echo "=== Segment 4 / 4, $STEPS steps ==="
-          mpirun -np $NP lmp -in continue.in -var SEG 4 -var NCHAIN $STEPS \
+          mpirun --oversubscribe -np $NP lmp -in continue.in -var SEG 4 -var NCHAIN $STEPS \
             -log log_s4.lammps
           tail -n 20 log_s4.lammps
       - name: Save restart
