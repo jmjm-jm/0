@@ -1,0 +1,44 @@
+# ============================================================
+# Test segment: 300,000 steps (75 ps) from data file
+# Physics settings IDENTICAL to the local NiCHO.in.
+# write_restart included so this can be resumed / chained.
+# Usage: mpirun -np 4 lmp -in test_30w.in -log log_test30w.lammps
+# ============================================================
+boundary p p p
+units real
+atom_style full
+neighbor 3.0 bin
+neigh_modify every 1 delay 0 check yes
+
+variable T       equal 3400
+variable dt      equal 0.25
+variable nchain  equal 300000
+
+read_data NiCHO.data
+group Ni type 3
+fix fNi Ni spring/self 160
+
+pair_style reaxff NULL safezone 4.8 mincap 400 minhbonds 200
+pair_coeff * * NiCHO.reaxff C H Ni O
+fix 1 all qeq/reaxff 1 0.0 10.0 1.0e-6 reaxff
+
+minimize 0.0 1.0e-8 1000 100000
+reset_timestep 0
+timestep ${dt}
+velocity all create ${T} 4928459 dist gaussian
+
+thermo 5000
+thermo_style custom step temp pe ke etotal press density vol dt time
+thermo_modify flush yes
+
+fix 2 all nvt temp ${T} ${T} $(25.0*dt)
+fix 3 all reaxff/species 1 1 400 species_test30w.out element C H Ni O
+fix 4 all reaxff/bonds 400 bonds_test30w.reaxff
+dump 1 all custom 400 dump_test30w.lammpstrj id mol type mass q x y z
+
+print "Starting 300000-step test (75 ps) ..."
+run ${nchain}
+
+# Restart for checkpoint / chaining
+write_restart restart.300000
+print "DONE: 300000 steps, restart.300000 written."
